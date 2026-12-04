@@ -1,0 +1,638 @@
+{
+  "id": "hotelPdfIngest",
+  "name": "Seaview Hotel - PDF ingestion",
+  "active": false,
+  "nodes": [
+    {
+      "id": "pdf-ingestion",
+      "name": "PDF ingestion",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hotel-pdf-ingest",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "webhookId": "hotel-pdf-ingest",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hotelIngestAuth",
+          "name": "Hotel ingestion secret"
+        }
+      }
+    },
+    {
+      "id": "extract-pdf-and-chunk",
+      "name": "Extract PDF and chunk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        300,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__APP_BASE_URL__/api/internal/ingestion/extract",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ versionId: $('PDF ingestion').first().json.body.versionId }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hotelIngestAuth",
+          "name": "Hotel ingestion secret"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "extract-ok",
+      "name": "Extract ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "extract-ok-c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "generate-embeddings",
+      "name": "Generate embeddings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__APP_BASE_URL__/api/internal/ingestion/embed",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ versionId: $('PDF ingestion').first().json.body.versionId }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hotelIngestAuth",
+          "name": "Hotel ingestion secret"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "embed-ok",
+      "name": "Embed ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "embed-ok-c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "more-batches",
+      "name": "More batches?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1500,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "more-batches-c",
+              "leftValue": "={{ Number($json.remaining) || 0 }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "loop-limit-ok",
+      "name": "Loop limit ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1800,
+        -120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "loop-limit-ok-c",
+              "leftValue": "={{ $runIndex }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "loop-limit-exceeded",
+      "name": "Loop limit exceeded",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2100,
+        40
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "loop-limit-exceeded-error",
+              "name": "error",
+              "value": "Embedding did not finish within 200 batches.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "activate-ready-document",
+      "name": "Activate ready document",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__APP_BASE_URL__/api/internal/ingestion/activate",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ versionId: $('PDF ingestion').first().json.body.versionId }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hotelIngestAuth",
+          "name": "Hotel ingestion secret"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "activate-ok",
+      "name": "Activate ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2100,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "activate-ok-c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ingestion-succeeded",
+      "name": "Ingestion succeeded",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2400,
+        120
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ingestion-succeeded-ok",
+              "name": "ok",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "collect-error",
+      "name": "Collect error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1200,
+        360
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "collect-error-error",
+              "name": "error",
+              "value": "={{ String(($json.error && $json.error.message) || (typeof $json.error === 'string' ? $json.error : '') || $json.message || 'PDF processing failed. Upload the file again.').slice(0, 500) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "mark-upload-failed",
+      "name": "Mark upload failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "__APP_BASE_URL__/api/internal/ingestion/fail",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ versionId: $('PDF ingestion').first().json.body.versionId, message: $json.error }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hotelIngestAuth",
+          "name": "Hotel ingestion secret"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "return-failure",
+      "name": "Return failure",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1800,
+        360
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "return-failure-ok",
+              "name": "ok",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "return-failure-error",
+              "name": "error",
+              "value": "={{ $('Collect error').first().json.error }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {
+        "content": "Any failed stage (ok:false, node error after retries, or loop limit) ends in \"Mark upload failed\" and returns {ok:false}. Execution data is not saved because the trigger output contains the shared-secret header. Worst-case bound: workflow executionTimeout.",
+        "width": 420,
+        "height": 180
+      }
+    }
+  ],
+  "connections": {
+    "PDF ingestion": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF and chunk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF and chunk": {
+      "main": [
+        [
+          {
+            "node": "Extract ok?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract ok?": {
+      "main": [
+        [
+          {
+            "node": "Generate embeddings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate embeddings": {
+      "main": [
+        [
+          {
+            "node": "Embed ok?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed ok?": {
+      "main": [
+        [
+          {
+            "node": "More batches?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "More batches?": {
+      "main": [
+        [
+          {
+            "node": "Loop limit ok?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Activate ready document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop limit ok?": {
+      "main": [
+        [
+          {
+            "node": "Generate embeddings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop limit exceeded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop limit exceeded": {
+      "main": [
+        [
+          {
+            "node": "Collect error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Activate ready document": {
+      "main": [
+        [
+          {
+            "node": "Activate ok?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Activate ok?": {
+      "main": [
+        [
+          {
+            "node": "Ingestion succeeded",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect error": {
+      "main": [
+        [
+          {
+            "node": "Mark upload failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark upload failed": {
+      "main": [
+        [
+          {
+            "node": "Return failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 900,
+    "errorWorkflow": "hotelErrorHandler"
+  }
+}

@@ -1,0 +1,165 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Document {
+  id        BigInt                       @id @default(autoincrement())
+  content   String
+  embedding Unsupported("vector(1536)")?
+  metadata  Json                         @default("{}") @db.JsonB
+
+  @@map("documents")
+}
+
+model ChatLog {
+  id           BigInt   @id @default(autoincrement())
+  question     String
+  retrievedIds BigInt[] @default([]) @map("retrieved_ids")
+  answer       String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("chat_logs")
+}
+
+enum DocumentStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum QuestionStatus {
+  PENDING
+  ANSWERED
+  UNANSWERED
+  FAILED
+}
+
+enum QuestionTopic {
+  ROOMS
+  RESTAURANT
+  POOL_SPA
+  PARKING
+  CHECK_IN_OUT
+  PRICES
+  OTHER
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model DocumentVersion {
+  id          String          @id @default(uuid()) @db.Uuid
+  filename    String
+  storageKey  String          @unique @map("storage_key")
+  sizeBytes   Int             @map("size_bytes")
+  sourcePdf   Bytes?          @map("source_pdf") @db.ByteA
+  status      DocumentStatus  @default(PROCESSING)
+  // NULL for inactive versions; SQL also enforces that only READY can be active.
+  active      Boolean?        @unique
+  error       String?
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  activatedAt DateTime?       @map("activated_at") @db.Timestamptz(6)
+  chunks      DocumentChunk[]
+  questions   Question[]
+
+  @@map("document_versions")
+}
+
+model DocumentChunk {
+  id         String                       @id @default(uuid()) @db.Uuid
+  versionId  String                       @map("version_id") @db.Uuid
+  position   Int
+  pageNumber Int                          @map("page_number")
+  content    String
+  embedding  Unsupported("vector(1536)")?
+  version    DocumentVersion              @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, position])
+  @@map("document_chunks")
+}
+
+model ChatSession {
+  id        String        @id @default(uuid()) @db.Uuid
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  messages  ChatMessage[]
+  questions Question[]
+
+  @@index([createdAt])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id         String      @id @default(uuid()) @db.Uuid
+  sessionId  String      @map("session_id") @db.Uuid
+  questionId String?     @map("question_id") @db.Uuid
+  question   Question?   @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  role       MessageRole
+  content    String
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  session    ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, role])
+  @@index([sessionId, createdAt])
+  @@map("chat_messages")
+}
+
+model Question {
+  id          String           @id @default(uuid()) @db.Uuid
+  sessionId   String           @map("session_id") @db.Uuid
+  requestId   String           @unique @map("request_id") @db.Uuid
+  text        String
+  answer      String?
+  topic       QuestionTopic    @default(OTHER)
+  status      QuestionStatus   @default(PENDING)
+  versionId   String?          @map("version_id") @db.Uuid
+  // Evidence snapshot retains chunk IDs, page numbers, and supporting text.
+  evidence    Json             @default("[]") @db.JsonB
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  attempt     Int              @default(1)
+  startedAt   DateTime         @default(now()) @map("started_at") @db.Timestamptz(6)
+  error       String?
+  retrieval   Json?            @db.JsonB
+  draft       Json?            @db.JsonB
+  messages    ChatMessage[]
+  completedAt DateTime?        @map("completed_at") @db.Timestamptz(6)
+  session     ChatSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  version     DocumentVersion? @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  contact     ContactRequest?
+
+  @@index([sessionId, createdAt])
+  @@index([topic, createdAt])
+  @@map("questions")
+}
+
+model ContactRequest {
+  id                  String         @id @default(uuid()) @db.Uuid
+  questionId          String         @unique @map("question_id") @db.Uuid
+  name                String
+  phone               String
+  email               String
+  conversationSummary String?        @map("conversation_summary")
+  deliveryStatus      DeliveryStatus @default(PENDING) @map("delivery_status")
+  deliveryAttempts    Int            @default(0) @map("delivery_attempts")
+  providerMessageId   String?        @map("provider_message_id")
+  lastError           String?        @map("last_error")
+  sentAt              DateTime?      @map("sent_at") @db.Timestamptz(6)
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  question            Question       @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryStatus, createdAt])
+  @@map("contact_requests")
+}
